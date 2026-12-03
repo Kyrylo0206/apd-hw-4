@@ -1,11 +1,109 @@
 name: Catinder tests
-on: [push, pull_request]
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
-    runs-on: macos-15
+  repo-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Fixtures.swift is the provided fixture and must stay byte-identical to the initial commit.
+      # fetch-depth 0 above is what makes that commit available to diff against, and --exit-code
+      # turns any difference (even whitespace or a comment) into a failed step.
+      # Summary: Any edit to Fixtures.swift since the starter commit fails the build.
+      - name: Fixtures.swift unchanged
+        run: git diff --exit-code c9d8340df666894ae33cb4e5b691c3e3805cca19 -- Catinder/Fixtures.swift
+
+      - name: Evidence docs
+        run: |
+          for file in PLAN.md AGENT_WORKLOG.md; do
+            python3 -c "import sys;t=open(sys.argv[1],encoding='utf-8').read();n=sum(not c.isspace() for c in t);print(sys.argv[1],n);sys.exit(n<100)" "$file"
+          done
+
+      - name: Reserved grading name unused
+        run: |
+          if [ -e CatinderUITests/HW4GradingTests.swift ]; then
+            echo "::error::CatinderUITests/HW4GradingTests.swift is reserved for the staff grader"
+            exit 1
+          fi
+          if grep -rq "class HW4GradingTests" CatinderTests CatinderUITests; then
+            echo "::error::class HW4GradingTests is reserved for the staff grader"
+            exit 1
+          fi
+
+  test:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+
+      - name: Check simulator
+        run: |
+          xcrun simctl list runtimes
+          xcrun simctl list devices available | grep -qE '^ +iPhone 17 \(' || { echo "::error::iPhone 17 simulator not available on runner"; xcrun simctl list devices available; exit 1; }
+
+      - name: Build for testing
+        run: xcodebuild -project Catinder.xcodeproj -scheme Catinder -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/catinder-derived" build-for-testing
+
       - name: Run tests
-        run: xcodebuild -project Catinder.xcodeproj -scheme Catinder -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/catinder-derived" -parallel-testing-enabled NO test
+        run: xcodebuild -project Catinder.xcodeproj -scheme Catinder -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/catinder-derived" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Catinder.xcresult" test-without-building
+
+      # xcodebuild can exit 0 when a filter or a crash leaves nothing to run, so the exit code alone
+      # is not proof that tests passed. This step reads the result bundle and fails when it is
+      # missing, when zero tests ran, or when the overall result is not Passed. It runs even after a
+      # failed test step so the counts always appear in the job summary.
+      # Summary: The job passes only if the xcresult shows at least one test and an overall Passed.
+      - name: Check test summary
+        if: always()
+        run: |
+          bundle="$RUNNER_TEMP/Catinder.xcresult"
+          if [ ! -d "$bundle" ]; then
+            echo "::error::No xcresult bundle was produced"
+            exit 1
+          fi
+          xcrun xcresulttool get test-results summary --path "$bundle" > "$RUNNER_TEMP/summary.json"
+          result=$(jq -r '.result // "unknown"' "$RUNNER_TEMP/summary.json")
+          total=$(jq -r '.totalTestCount // 0' "$RUNNER_TEMP/summary.json")
+          passed=$(jq -r '.passedTests // 0' "$RUNNER_TEMP/summary.json")
+          failed=$(jq -r '.failedTests // 0' "$RUNNER_TEMP/summary.json")
+          skipped=$(jq -r '.skippedTests // 0' "$RUNNER_TEMP/summary.json")
+          {
+            echo "### Catinder test summary"
+            echo ""
+            echo "| Result | Total | Passed | Failed | Skipped |"
+            echo "|---|---|---|---|---|"
+            echo "| $result | $total | $passed | $failed | $skipped |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$total" -eq 0 ]; then
+            echo "::error::The xcresult reports zero tests"
+            exit 1
+          fi
+          if [ "$result" != "Passed" ]; then
+            echo "::error::Test result is $result ($failed failed)"
+            exit 1
+          fi
+
+      - name: Upload xcresult
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Catinder-xcresult
+          path: ${{ runner.temp }}/Catinder.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
