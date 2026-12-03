@@ -78,12 +78,20 @@ Only commands that were actually run are listed.
 - Local CI gate snippet, run against that failed bundle, printed `Test result is Failed (2 failed)` and wrote
   the table row `| Failed | 2 | 0 | 2 | 0 |`, so the gate fails correctly and the jq keys exist.
 
-CI: not yet pushed.
+- CI run on commit `1375630367648b4f722d6170d0bbffe8b0780fc1` (branch `hw4-catinder`), workflow "Catinder tests",
+  https://github.com/Kyrylo0206/apd-hw-4/actions/runs/47195522003: conclusion `success`. Both jobs passed.
+  `repo-checks` passed (Fixtures guard, evidence docs, reserved name). `test` on `macos-15` passed every step:
+  Select Xcode, Check simulator, Build for testing (`** TEST BUILD SUCCEEDED **`), Run tests, Check test summary
+  (the xcresult gate that fails on zero tests or a result other than Passed), Upload xcresult. From the
+  `xcodebuild` log of that run: the unit test bundle `Executed 28 tests, with 0 failures` (12.6 s) and the UI
+  test bundle `Executed 14 tests, with 0 failures` (362 s), 42 tests in total, run serially on the iPhone 17
+  simulator with an iOS 26 runtime. This confirms on iOS 26 that the `nav.*` identifiers resolve to exactly one
+  element and that `cat.next` and `cat.favorite` are not hittable while loading.
+- The README command itself (`xcodebuild ... test`) has not been run on this machine; CI ran the equivalent
+  `build-for-testing` plus `test-without-building` with `-parallel-testing-enabled NO`.
 
 ## Known limitations
 
-- The iOS simulator tests have not been run locally (host open-file limit, see the verification log); the UI
-  tests may need adjustment after the first real run, for example if the tab bar items on iOS 26 do not resolve
-  to exactly one element or if the shield does not make the covered buttons non-hittable.
+- The iOS simulator tests were verified in CI only, not locally (host open-file limit, see the verification log).
 - XCUITest timing: the success scenario holds each request for one second.
 - Image rendering is only checked through the existence of the `cat.image` accessibility element.

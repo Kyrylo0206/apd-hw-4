@@ -110,9 +110,9 @@ favorites list. Next and retry use the active filter.
 - [x] M3 Discovery (view model, view controller, loading shield)
 - [x] M4 Favorites screen and tab navigation
 - [x] M5 Bonus breed filter
-- [x] M6 Unit and UI tests written (unit tests verified on macOS; the iOS simulator run is still pending,
-  see the verification log in `AGENT_WORKLOG.md`)
-- [x] M7 CI workflow and documents written (the CI run is added to the worklog after the push)
+- [x] M6 Unit and UI tests written and passing in CI on the iPhone 17 simulator (28 unit and 14 UI tests,
+  0 failures; see the verification log in `AGENT_WORKLOG.md`)
+- [x] M7 CI workflow and documents written; the CI run on the implementation commit is green
 
 ## Acceptance criteria
 
@@ -151,6 +151,7 @@ result is not Passed, and uploads the result bundle. There is no signing, archiv
 - Simulator and XCUITest timing: the success scenario holds a request for one second, so assertions made
   while loading must stay few.
 - The tab bar accessibility on iOS 26 differs from earlier releases; the UI tests assert that each
-  `nav.*` identifier resolves to exactly one element.
+  `nav.*` identifier resolves to exactly one element. This held in the first CI run, so the custom
+  navigation fallback was not needed.
 - The host machine can run out of simulator resources (open file limit), which is an infrastructure
   problem and not a test failure.
